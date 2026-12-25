@@ -75,6 +75,8 @@ class WebSocket {
   }
 
   bool _isClosedByClient = false;
+  int? _closeCode;
+  String? _closeReason;
 
   Future<void> _connect() async {
     if (_isConnected) return;
@@ -103,6 +105,12 @@ class WebSocket {
         binaryType: _binaryType,
       ).timeout(_timeout);
 
+      final channel = getWebSocketChannel(ws);
+      // `close` was called while the connection was being established.
+      if (_isClosedByClient) {
+        return channel.sink.close(_closeCode, _closeReason).ignore();
+      }
+
       final connectionState = _connectionController.state;
       if (connectionState is Reconnecting) {
         _connectionController.add(const Reconnected());
@@ -110,7 +118,7 @@ class WebSocket {
         _connectionController.add(const Connected());
       }
 
-      _channel = getWebSocketChannel(ws);
+      _channel = channel;
       _subscription?.cancel().ignore();
       _subscription = _channel!.stream.listen(
         (message) {
@@ -169,6 +177,8 @@ class WebSocket {
   void close([int? code, String? reason]) {
     if (_isClosedByClient) return;
     _isClosedByClient = true;
+    _closeCode = code;
+    _closeReason = reason;
     _backoffTimer?.cancel();
     _backoffDuration = Duration.zero;
     if (_isConnected) _connectionController.add(const Disconnecting());
