@@ -489,6 +489,39 @@ void main() {
         );
         expect(socket.connection.state, equals(const Disconnected()));
       });
+
+      test('closes a connection that is still being established', () async {
+        final requestReceived = Completer<void>();
+        final acceptRequest = Completer<void>();
+        final closed = Completer<(int?, String?)>();
+
+        server = await io.HttpServer.bind('localhost', 0);
+        server!.listen((request) async {
+          requestReceived.complete();
+          await acceptRequest.future;
+          final webSocket = await io.WebSocketTransformer.upgrade(request);
+          webSocket.listen(
+            null,
+            onDone: () => closed.complete(
+              (webSocket.closeCode, webSocket.closeReason),
+            ),
+          );
+        });
+
+        final socket = WebSocket(Uri.parse('ws://localhost:${server!.port}'));
+        await requestReceived.future;
+        socket.close(closeCode, closeReason);
+        acceptRequest.complete();
+
+        await expectLater(
+          closed.future.timeout(const Duration(seconds: 5)),
+          completion((closeCode, closeReason)),
+        );
+        expect(
+          socket.connection.state,
+          equals(const Disconnected(code: closeCode, reason: closeReason)),
+        );
+      });
     });
   });
 }
